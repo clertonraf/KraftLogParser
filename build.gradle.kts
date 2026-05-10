@@ -19,6 +19,16 @@ java {
 repositories {
     mavenLocal()
     mavenCentral()
+    maven {
+        name = "GitHubPackages"
+        url = uri("https://maven.pkg.github.com/clertonraf/workout-parser-lt")
+        credentials {
+            username = System.getenv("GITHUB_ACTOR")
+                ?: project.findProperty("gpr.user") as String?
+            password = System.getenv("GITHUB_TOKEN")
+                ?: project.findProperty("gpr.key") as String?
+        }
+    }
 }
 
 dependencies {
@@ -26,7 +36,8 @@ dependencies {
     implementation("com.fasterxml.jackson.module:jackson-module-kotlin")
     implementation("org.jetbrains.kotlin:kotlin-reflect")
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.6.0")
-    implementation("com.workoutparser:workout-parser:1.0.0") {
+    implementation("com.workoutparser:workout-parser:1.0.1") {
+        // Exclude slf4j-nop — it's only for the CLI fat jar; Spring Boot provides its own logging.
         exclude(group = "org.slf4j", module = "slf4j-nop")
     }
 

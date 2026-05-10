@@ -2,10 +2,8 @@
 FROM gradle:8.10-jdk21-alpine AS build
 WORKDIR /app
 
-RUN apk add --no-cache git && \
-    git clone --depth 1 https://github.com/clertonraf/workout-parser-lt.git /workout-parser-lt
-
-ENV WORKOUT_PARSER_PATH=/workout-parser-lt
+ARG GITHUB_ACTOR=github-actions
+ARG GITHUB_TOKEN
 
 COPY settings.gradle.kts build.gradle.kts ./
 COPY src ./src

@@ -15,7 +15,33 @@ Built on top of [workout-parser-lt](https://github.com/clertonraf/workout-parser
 
 - Java 21+
 - Gradle 8.10+ (or use the included wrapper)
-- [workout-parser-lt](https://github.com/clertonraf/workout-parser-lt) checked out at `../WorkoutParser/workout-parser` (or set `WORKOUT_PARSER_PATH`)
+
+## Local development setup
+
+`workout-parser-lt` is distributed via GitHub Packages. GitHub Packages requires authentication even for public packages. You have two options:
+
+### Option A — GitHub Personal Access Token (recommended for ongoing development)
+
+1. Create a [Personal Access Token](https://github.com/settings/tokens) with the `read:packages` scope.
+2. Add it to `~/.gradle/gradle.properties`:
+
+```properties
+gpr.user=<your-github-username>
+gpr.key=<your-PAT>
+```
+
+### Option B — Publish to local Maven once
+
+If you already have [workout-parser-lt](https://github.com/clertonraf/workout-parser-lt) cloned locally:
+
+```bash
+cd workout-parser-lt
+./gradlew publishToMavenLocal
+```
+
+The local Maven cache (`~/.m2`) is checked first, so no token is needed after that.
+
+---
 
 ## Running locally
 
@@ -100,11 +126,14 @@ docker run -p 8080:8080 ghcr.io/clertonraf/kraftlogparser:latest
 
 ## Building the Docker image locally
 
-```bash
-docker build -t kraftlogparser .
-```
+Requires a GitHub token with `read:packages` scope:
 
-The Dockerfile is multi-stage and clones [workout-parser-lt](https://github.com/clertonraf/workout-parser-lt) automatically — no credentials needed.
+```bash
+docker build \
+  --build-arg GITHUB_ACTOR=<your-username> \
+  --build-arg GITHUB_TOKEN=<your-PAT> \
+  -t kraftlogparser .
+```
 
 ## Running tests
 
@@ -132,7 +161,7 @@ The Docker image is tagged as both `latest` and the short commit SHA.
 | Language | Kotlin 1.9 |
 | Framework | Spring Boot 3.3 |
 | Build | Gradle 8.10 (Kotlin DSL) |
-| Parser | [workout-parser-lt](https://github.com/clertonraf/workout-parser-lt) (composite build) |
+| Parser | [workout-parser-lt](https://github.com/clertonraf/workout-parser-lt) v1.0.1 |
 | API docs | springdoc-openapi 2.6 (Swagger UI) |
 | Testing | JUnit 5, MockMvc |
 | Container | Docker (eclipse-temurin:21-jre-alpine) |
