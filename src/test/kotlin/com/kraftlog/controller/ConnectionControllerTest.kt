@@ -70,6 +70,30 @@ class ConnectionControllerTest {
     }
 
     @Test
+    fun `confirm base url returns 400 with plain text for malformed json`() {
+        mockMvc.perform(
+            post("/api/connection/base-url/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"baseUrl":"https://satzwerk.example"""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+            .andExpect(content().string("Malformed JSON request body"))
+    }
+
+    @Test
+    fun `confirm base url returns 400 with plain text for missing required json field`() {
+        mockMvc.perform(
+            post("/api/connection/base-url/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+            .andExpect(content().string("Missing required JSON field: baseUrl"))
+    }
+
+    @Test
     fun `pat connect returns connection session`() {
         mockMvc.perform(
             post("/api/connection/pat")
