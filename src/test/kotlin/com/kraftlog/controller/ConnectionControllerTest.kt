@@ -1,17 +1,27 @@
 package com.kraftlog.controller
 
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
+import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc
 import org.springframework.boot.test.context.SpringBootTest
+import org.springframework.boot.test.context.TestConfiguration
+import org.springframework.context.annotation.Bean
 import org.springframework.http.MediaType
+import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
+import org.springframework.context.annotation.Import
+import java.time.Clock
+import java.time.Duration
+import java.time.Instant
+import java.time.ZoneId
+import java.time.ZoneOffset
 
 @SpringBootTest(
     properties = [
@@ -20,12 +30,21 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
     ]
 )
 @AutoConfigureMockMvc
+@Import(ConnectionControllerTest.TestClockConfiguration::class)
 class ConnectionControllerTest {
 
     @Autowired
     private lateinit var mockMvc: MockMvc
 
+    @Autowired
+    private lateinit var clock: MutableClock
+
     private val objectMapper = jacksonObjectMapper()
+
+    @BeforeEach
+    fun resetClock() {
+        clock.resetTo(Instant.parse("2026-08-23T12:00:00Z"))
+    }
 
     @Test
     fun `confirm base url returns normalized value`() {
@@ -40,6 +59,18 @@ class ConnectionControllerTest {
     }
 
     @Test
+    fun `confirm base url returns 400 with plain text for invalid base url`() {
+        mockMvc.perform(
+            post("/api/connection/base-url/confirm")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"baseUrl":"ftp://satzwerk.example"}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+            .andExpect(content().string("Base URL must use http or https"))
+    }
+
+    @Test
     fun `pat connect returns connection session`() {
         mockMvc.perform(
             post("/api/connection/pat")
@@ -50,6 +81,18 @@ class ConnectionControllerTest {
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.credentialMode").value("pat"))
             .andExpect(jsonPath("$.connectionSession").isNotEmpty)
+    }
+
+    @Test
+    fun `pat connect returns 400 with plain text for blank pat`() {
+        mockMvc.perform(
+            post("/api/connection/pat")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"baseUrl":"https://satzwerk.example","pat":"   "}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+            .andExpect(content().string("PAT is required"))
     }
 
     @Test
@@ -88,5 +131,117 @@ class ConnectionControllerTest {
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
             .andExpect(jsonPath("$.credentialMode").value("partner-grant"))
             .andExpect(jsonPath("$.connectionSession").isNotEmpty)
+    }
+
+    @Test
+    fun `partner grant callback returns 400 for missing state query parameter`() {
+        mockMvc.perform(
+            get("/api/connection/partner-grant/callback")
+                .param("code", "grant-code-123")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect { result ->
+                val error = result.resolvedException
+                require(error is MissingServletRequestParameterException) {
+                    "Expected MissingServletRequestParameterException but got ${error?.javaClass?.name}"
+                }
+                require(error.parameterName == "state") {
+                    "Expected missing parameter 'state' but got '${error.parameterName}'"
+                }
+            }
+    }
+
+    @Test
+    fun `partner grant callback returns 400 for missing code query parameter`() {
+        val startResponse = mockMvc.perform(
+            post("/api/connection/partner-grant/start")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"baseUrl":"https://satzwerk.example"}""")
+        )
+            .andExpect(status().isOk)
+            .andReturn()
+            .response
+            .contentAsString
+
+        val state = objectMapper.readTree(startResponse).get("state").asText()
+
+        mockMvc.perform(
+            get("/api/connection/partner-grant/callback")
+                .param("state", state)
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect { result ->
+                val error = result.resolvedException
+                require(error is MissingServletRequestParameterException) {
+                    "Expected MissingServletRequestParameterException but got ${error?.javaClass?.name}"
+                }
+                require(error.parameterName == "code") {
+                    "Expected missing parameter 'code' but got '${error.parameterName}'"
+                }
+            }
+    }
+
+    @Test
+    fun `partner grant callback returns 400 with plain text for invalid state`() {
+        mockMvc.perform(
+            get("/api/connection/partner-grant/callback")
+                .param("state", "missing-state")
+                .param("code", "grant-code-123")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+            .andExpect(content().string("Invalid partner grant state"))
+    }
+
+    @Test
+    fun `partner grant callback returns 400 with plain text for expired state`() {
+        val startResponse = mockMvc.perform(
+            post("/api/connection/partner-grant/start")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"baseUrl":"https://satzwerk.example"}""")
+        )
+            .andExpect(status().isOk)
+            .andReturn()
+            .response
+            .contentAsString
+
+        val state = objectMapper.readTree(startResponse).get("state").asText()
+        clock.advanceBy(Duration.ofSeconds(901))
+
+        mockMvc.perform(
+            get("/api/connection/partner-grant/callback")
+                .param("state", state)
+                .param("code", "grant-code-123")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+            .andExpect(content().string("Partner grant state expired"))
+    }
+
+    @TestConfiguration
+    class TestClockConfiguration {
+        @Bean
+        fun testClock(): MutableClock = MutableClock(Instant.parse("2026-08-23T12:00:00Z"))
+    }
+
+    class MutableClock(initialInstant: Instant) : Clock() {
+        private var currentInstant = initialInstant
+
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId?): Clock {
+            require(zone == ZoneOffset.UTC) { "MutableClock only supports UTC" }
+            return this
+        }
+
+        override fun instant(): Instant = currentInstant
+
+        fun advanceBy(duration: Duration) {
+            currentInstant = currentInstant.plus(duration)
+        }
+
+        fun resetTo(instant: Instant) {
+            currentInstant = instant
+        }
     }
 }

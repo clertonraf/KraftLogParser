@@ -2,7 +2,6 @@ package com.kraftlog.controller
 
 import com.kraftlog.controller.dto.ConfirmBaseUrlRequest
 import com.kraftlog.controller.dto.ConfirmBaseUrlResponse
-import com.kraftlog.controller.dto.PartnerGrantCallbackRequest
 import com.kraftlog.controller.dto.PartnerGrantCallbackResponse
 import com.kraftlog.controller.dto.PartnerGrantStartRequest
 import com.kraftlog.controller.dto.PartnerGrantStartResponse
@@ -13,10 +12,10 @@ import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
-import org.springframework.web.bind.annotation.ModelAttribute
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 @RestController
@@ -64,9 +63,10 @@ class ConnectionController(
 
     @GetMapping("/partner-grant/callback", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun finishPartnerGrant(
-        @ModelAttribute request: PartnerGrantCallbackRequest
+        @RequestParam state: String,
+        @RequestParam code: String
     ): ResponseEntity<PartnerGrantCallbackResponse> {
-        val result = connectionService.finishPartnerGrant(request.state, request.code)
+        val result = connectionService.finishPartnerGrant(state, code)
         return ResponseEntity.ok(
             PartnerGrantCallbackResponse(
                 connectionSession = result.connectionSession,
