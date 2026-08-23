@@ -6,6 +6,7 @@ Built on top of [workout-parser-lt](https://github.com/clertonraf/workout-parser
 
 ## Features
 
+- Connection session flow for Satzwerk credentials
 - `POST /api/workout/parse` — upload a `.xlsx` workout plan and receive JSON
 - Interactive Swagger UI for browser-based testing
 - Docker image published to GitHub Container Registry
@@ -43,6 +44,18 @@ The local Maven cache (`~/.m2`) is checked first, so no token is needed after th
 
 ---
 
+## Application configuration
+
+Set these environment variables before starting the API:
+
+| Variable | Required | Default | Purpose |
+|----------|----------|---------|---------|
+| `CONNECTION_SESSION_SECRET` | Yes | None | Signing secret for connection sessions. Must be at least 32 characters. |
+| `CONNECTION_SESSION_TTL_SECONDS` | No | `900` | Connection session lifetime in seconds. |
+| `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL` | No | `http://localhost:8080` | Public origin used to build the hosted partner-grant callback URL. |
+
+`POST /api/connection/partner-grant/start` uses `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL` to build the `redirect_uri` that Satzwerk calls back.
+
 ## Running locally
 
 ```bash
@@ -58,6 +71,99 @@ The API starts on port **8080**.
 
 ## API
 
+The connection endpoints return JSON on success and plain-text `400 Bad Request` responses for invalid input.
+
+### `POST /api/connection/base-url/confirm`
+
+Validate and normalize the target Satzwerk origin before opening a connection session.
+
+**Request body**
+
+```json
+{
+  "baseUrl": "https://satzwerk.example/"
+}
+```
+
+**Response `200 OK`**
+
+```json
+{
+  "normalizedBaseUrl": "https://satzwerk.example"
+}
+```
+
+### `POST /api/connection/pat`
+
+Create a short-lived connection session from a Satzwerk Personal Access Token.
+
+**Request body**
+
+```json
+{
+  "baseUrl": "https://satzwerk.example",
+  "pat": "pat-123"
+}
+```
+
+**Response `200 OK`**
+
+```json
+{
+  "connectionSession": "<signed-session-token>",
+  "baseUrl": "https://satzwerk.example",
+  "credentialMode": "pat",
+  "issuedAt": "2026-08-23T12:00:00Z",
+  "expiresAt": "2026-08-23T12:15:00Z"
+}
+```
+
+### `POST /api/connection/partner-grant/start`
+
+Start the hosted partner-grant flow.
+
+**Request body**
+
+```json
+{
+  "baseUrl": "https://satzwerk.example",
+  "returnTo": "https://client.example/done"
+}
+```
+
+`returnTo` is optional. The response includes an authorization URL whose `redirect_uri` points at this service's callback endpoint, built from `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL`.
+
+**Response `200 OK`**
+
+```json
+{
+  "authorizationUrl": "https://satzwerk.example/partner-grant/authorize?state=<state>&redirect_uri=https%3A%2F%2Flocalhost%3A8080%2Fapi%2Fconnection%2Fpartner-grant%2Fcallback",
+  "state": "<state>"
+}
+```
+
+### `GET /api/connection/partner-grant/callback`
+
+Finish the hosted partner-grant flow after Satzwerk redirects back with `state` and `code` query parameters.
+
+**Example**
+
+```text
+GET /api/connection/partner-grant/callback?state=<state>&code=<grant-code>
+```
+
+**Response `200 OK`**
+
+```json
+{
+  "connectionSession": "<signed-session-token>",
+  "baseUrl": "https://satzwerk.example",
+  "credentialMode": "partner-grant",
+  "issuedAt": "2026-08-23T12:00:00Z",
+  "expiresAt": "2026-08-23T12:15:00Z"
+}
+```
+
 ### `POST /api/workout/parse`
 
 Upload a KraftLog `.xlsx` file and receive the parsed workout plan.
@@ -66,13 +172,17 @@ Upload a KraftLog `.xlsx` file and receive the parsed workout plan.
 
 ```
 Content-Type: multipart/form-data
+Header: X-Connection-Session: <connection-session>
 Field: file  (.xlsx)
 ```
 
 **Example with curl**
 
 ```bash
-curl -F "file=@workout.xlsx" http://localhost:8080/api/workout/parse
+curl \
+  -H "X-Connection-Session: <connection-session>" \
+  -F "file=@workout.xlsx" \
+  http://localhost:8080/api/workout/parse
 ```
 
 **Response `200 OK`**
@@ -107,7 +217,7 @@ curl -F "file=@workout.xlsx" http://localhost:8080/api/workout/parse
 | `sets` | `int` | Number of sets |
 | `reps` | `int \| string` | Number of reps, or `"F"` for failure |
 
-**Response `400 Bad Request`** — file is missing, empty, or not a valid `.xlsx`.
+**Response `400 Bad Request`** — connection session is missing or invalid, or the file is missing, empty, or not a valid `.xlsx`.
 
 ## Running with Docker
 

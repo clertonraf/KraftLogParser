@@ -132,6 +132,24 @@ class ConnectionControllerTest {
     }
 
     @Test
+    fun `partner grant start uses configured callback base url`() {
+        mockMvc.perform(
+            post("/api/connection/partner-grant/start")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"baseUrl":"https://satzwerk.example"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+            .andExpect(
+                jsonPath("$.authorizationUrl").value(
+                    org.hamcrest.Matchers.containsString(
+                        "redirect_uri=https%3A%2F%2Fparser.local%2Fapi%2Fconnection%2Fpartner-grant%2Fcallback"
+                    )
+                )
+            )
+    }
+
+    @Test
     fun `partner grant callback returns connection session`() {
         val startResponse = mockMvc.perform(
             post("/api/connection/partner-grant/start")
