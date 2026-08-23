@@ -141,6 +141,25 @@ class ConnectionServiceTest {
     }
 
     @Test
+    fun `requireConnectionSession rejects missing token`() {
+        val error = assertFailsWith<IllegalArgumentException> {
+            service.requireConnectionSession("   ")
+        }
+
+        assertEquals("Missing connection session", error.message)
+    }
+
+    @Test
+    fun `requireConnectionSession returns decoded session`() {
+        val connection = service.connectWithPat("https://satzwerk.example", "pat-123")
+
+        val session = service.requireConnectionSession("  ${connection.connectionSession}  ")
+
+        assertEquals("pat", session.credentialMode)
+        assertEquals("https://satzwerk.example", session.baseUrl)
+    }
+
+    @Test
     fun `confirmBaseUrl rejects non-origin components`() {
         listOf(
             "https://satzwerk.example/path",

@@ -18,6 +18,10 @@ class ConnectionService(
     private val properties: ConnectionSessionProperties,
     private val clock: Clock = Clock.systemUTC()
 ) {
+    companion object {
+        const val CONNECTION_SESSION_HEADER = "X-Connection-Session"
+    }
+
     private val pendingStates = ConcurrentHashMap<String, PendingGrant>()
 
     fun confirmBaseUrl(baseUrl: String): ConfirmBaseUrlResult =
@@ -63,6 +67,11 @@ class ConnectionService(
         require(pending.expiresAt.isAfter(now)) { "Partner grant state expired" }
 
         return issueSession(pending.baseUrl, "partner-grant", code.trim())
+    }
+
+    fun requireConnectionSession(token: String?): ConnectionSession {
+        require(!token.isNullOrBlank()) { "Missing connection session" }
+        return verifyConnectionSession(token.trim())
     }
 
     fun verifyConnectionSession(token: String): ConnectionSession = codec.decode(token)
