@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Instant
 import java.util.Base64
+import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
 
@@ -21,6 +22,7 @@ class ConnectionSessionCodec(
     private val decoder = Base64.getUrlDecoder()
 
     fun encode(session: ConnectionSession): String {
+        validateSessionWindow(session)
         val payload = objectMapper.writeValueAsBytes(session)
         val signature = sign(payload)
         return "${encoder.encodeToString(payload)}.${encoder.encodeToString(signature)}"
@@ -32,11 +34,18 @@ class ConnectionSessionCodec(
 
         val payload = decoder.decode(parts[0])
         val signature = decoder.decode(parts[1])
-        require(signature.contentEquals(sign(payload))) { "Invalid connection session" }
+        require(MessageDigest.isEqual(signature, sign(payload))) { "Invalid connection session" }
 
         val session = objectMapper.readValue(payload, ConnectionSession::class.java)
         require(session.expiresAt.isAfter(Instant.now(clock))) { "Connection session expired" }
         return session
+    }
+
+    private fun validateSessionWindow(session: ConnectionSession) {
+        require(session.expiresAt.isAfter(session.issuedAt)) { "Connection session expiry must be after issuance" }
+
+        val maxExpiresAt = session.issuedAt.plusSeconds(properties.ttlSeconds)
+        require(!session.expiresAt.isAfter(maxExpiresAt)) { "Connection session expiry exceeds configured TTL" }
     }
 
     private fun sign(payload: ByteArray): ByteArray {

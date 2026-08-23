@@ -13,7 +13,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPat
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import java.io.File
 
-@SpringBootTest
+@SpringBootTest(properties = ["connection.session.secret=12345678901234567890123456789012"])
 @AutoConfigureMockMvc
 class WorkoutControllerTest {
 

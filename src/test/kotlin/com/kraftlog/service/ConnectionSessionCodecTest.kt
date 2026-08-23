@@ -18,7 +18,7 @@ class ConnectionSessionCodecTest {
     )
 
     @Test
-    fun `encode then decode returns same session metadata`() {
+    fun `encode then decode returns same session payload`() {
         val codec = ConnectionSessionCodec(properties, clock)
         val session = ConnectionSession(
             baseUrl = "https://satzwerk.example",
@@ -31,9 +31,41 @@ class ConnectionSessionCodecTest {
         val token = codec.encode(session)
         val decoded = codec.decode(token)
 
-        assertEquals(session.baseUrl, decoded.baseUrl)
-        assertEquals(session.credentialMode, decoded.credentialMode)
-        assertEquals(session.sealedCredential, decoded.sealedCredential)
+        assertEquals(session, decoded)
+    }
+
+    @Test
+    fun `encode rejects session expiry beyond configured ttl`() {
+        val codec = ConnectionSessionCodec(properties, clock)
+
+        assertFailsWith<IllegalArgumentException> {
+            codec.encode(
+                ConnectionSession(
+                    baseUrl = "https://satzwerk.example",
+                    credentialMode = "pat",
+                    sealedCredential = "sealed-pat",
+                    issuedAt = Instant.parse("2026-08-23T12:00:00Z"),
+                    expiresAt = Instant.parse("2026-08-23T12:15:01Z")
+                )
+            )
+        }
+    }
+
+    @Test
+    fun `encode rejects session lifetime longer than configured ttl from issued at`() {
+        val codec = ConnectionSessionCodec(properties, clock)
+
+        assertFailsWith<IllegalArgumentException> {
+            codec.encode(
+                ConnectionSession(
+                    baseUrl = "https://satzwerk.example",
+                    credentialMode = "pat",
+                    sealedCredential = "sealed-pat",
+                    issuedAt = Instant.parse("2026-08-23T11:50:00Z"),
+                    expiresAt = Instant.parse("2026-08-23T12:05:01Z")
+                )
+            )
+        }
     }
 
     @Test

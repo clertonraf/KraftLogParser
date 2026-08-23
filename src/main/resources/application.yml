@@ -6,3 +6,9 @@ springdoc:
     path: /api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+connection:
+  session:
+    secret: ${CONNECTION_SESSION_SECRET}
+    ttl-seconds: ${CONNECTION_SESSION_TTL_SECONDS:900}
+    hosted-callback-base-url: ${CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL:http://localhost:8080}
