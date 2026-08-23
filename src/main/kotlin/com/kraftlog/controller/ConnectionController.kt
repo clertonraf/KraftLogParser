@@ -65,16 +65,16 @@ class ConnectionController(
         produces = [MediaType.APPLICATION_JSON_VALUE]
     )
     fun startPartnerGrant(@RequestBody request: PartnerGrantStartRequest): ResponseEntity<PartnerGrantStartResponse> {
-        val result = connectionService.startPartnerGrant(request.baseUrl, request.returnTo)
+        val result = connectionService.startPartnerGrant(request.baseUrl)
         return ResponseEntity.ok(PartnerGrantStartResponse(result.authorizationUrl, result.state))
     }
 
     @GetMapping("/partner-grant/callback", produces = [MediaType.APPLICATION_JSON_VALUE])
     fun finishPartnerGrant(
         @RequestParam state: String,
-        @RequestParam code: String
+        @RequestParam("partnerGrantCredential") partnerGrantCredential: String
     ): ResponseEntity<PartnerGrantCallbackResponse> {
-        val result = connectionService.finishPartnerGrant(state, code)
+        val result = connectionService.finishPartnerGrant(state, partnerGrantCredential)
         return ResponseEntity.ok(
             PartnerGrantCallbackResponse(
                 connectionSession = result.connectionSession,

@@ -120,7 +120,7 @@ class ConnectionSessionCodecTest {
             ConnectionSession(
                 baseUrl = "https://satzwerk.example",
                 credentialMode = "partner-grant",
-                sealedCredential = "grant-code",
+                sealedCredential = "partner-grant-credential",
                 issuedAt = Instant.parse("2026-08-23T12:00:00Z"),
                 expiresAt = Instant.parse("2026-08-23T12:15:00Z")
             )

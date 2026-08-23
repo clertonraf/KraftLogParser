@@ -126,12 +126,11 @@ Start the hosted partner-grant flow.
 
 ```json
 {
-  "baseUrl": "https://satzwerk.example",
-  "returnTo": "https://client.example/done"
+  "baseUrl": "https://satzwerk.example"
 }
 ```
 
-`returnTo` is optional. The response includes an authorization URL whose `redirect_uri` points at this service's callback endpoint, built from `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL`.
+The response includes an authorization URL whose `redirect_uri` points at this service's callback endpoint, built from `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL`.
 
 **Response `200 OK`**
 
@@ -144,12 +143,12 @@ Start the hosted partner-grant flow.
 
 ### `GET /api/connection/partner-grant/callback`
 
-Finish the hosted partner-grant flow after Satzwerk redirects back with `state` and `code` query parameters.
+Finish the hosted partner-grant flow after Satzwerk redirects back with `state` and `partnerGrantCredential` query parameters. The callback must provide reusable partner-grant credential material, not a one-time authorization code.
 
 **Example**
 
 ```text
-GET /api/connection/partner-grant/callback?state=<state>&code=<grant-code>
+GET /api/connection/partner-grant/callback?state=<state>&partnerGrantCredential=<partner-grant-credential>
 ```
 
 **Response `200 OK`**
@@ -163,6 +162,8 @@ GET /api/connection/partner-grant/callback?state=<state>&code=<grant-code>
   "expiresAt": "2026-08-23T12:15:00Z"
 }
 ```
+
+The connection session seals that partner-grant credential material for later backend requests.
 
 ### `POST /api/workout/parse`
 

@@ -32,14 +32,13 @@ class ConnectionService(
         return issueSession(normalizeBaseUrl(baseUrl), "pat", pat.trim())
     }
 
-    fun startPartnerGrant(baseUrl: String, returnTo: String?): PartnerGrantStartResult {
+    fun startPartnerGrant(baseUrl: String): PartnerGrantStartResult {
         val now = Instant.now(clock)
         evictExpiredPendingStates(now)
         val normalizedBaseUrl = normalizeBaseUrl(baseUrl)
         val state = UUID.randomUUID().toString()
         pendingStates[state] = PendingGrant(
             baseUrl = normalizedBaseUrl,
-            returnTo = returnTo?.trim()?.takeIf { it.isNotEmpty() },
             expiresAt = now.plusSeconds(properties.ttlSeconds)
         )
 
@@ -53,9 +52,9 @@ class ConnectionService(
         )
     }
 
-    fun finishPartnerGrant(state: String, code: String): ConnectResult {
+    fun finishPartnerGrant(state: String, partnerGrantCredential: String): ConnectResult {
         require(state.isNotBlank()) { "Partner grant state is required" }
-        require(code.isNotBlank()) { "Grant code is required" }
+        require(partnerGrantCredential.isNotBlank()) { "Partner grant credential is required" }
 
         val now = Instant.now(clock)
         val pending = pendingStates.remove(state.trim())
@@ -66,7 +65,7 @@ class ConnectionService(
         evictExpiredPendingStates(now)
         require(pending.expiresAt.isAfter(now)) { "Partner grant state expired" }
 
-        return issueSession(pending.baseUrl, "partner-grant", code.trim())
+        return issueSession(pending.baseUrl, "partner-grant", partnerGrantCredential.trim())
     }
 
     fun requireConnectionSession(token: String?): ConnectionSession {
@@ -138,7 +137,6 @@ class ConnectionService(
 
     private data class PendingGrant(
         val baseUrl: String,
-        val returnTo: String?,
         val expiresAt: Instant
     )
 }

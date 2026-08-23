@@ -1,5 +1,6 @@
 package com.kraftlog.controller
 
+import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.kraftlog.service.ConnectionService
 import org.junit.jupiter.api.Test
 import org.springframework.beans.factory.annotation.Autowired
@@ -8,6 +9,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.http.MediaType
 import org.springframework.mock.web.MockMultipartFile
 import org.springframework.test.web.servlet.MockMvc
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -23,6 +25,8 @@ class WorkoutControllerTest {
 
     @Autowired
     private lateinit var connectionService: ConnectionService
+
+    private val objectMapper = jacksonObjectMapper()
 
     @Test
     fun `POST without connection session returns 400 with plain text`() {
@@ -48,6 +52,24 @@ class WorkoutControllerTest {
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
             .andExpect(content().string("Invalid connection session"))
+    }
+
+    @Test
+    fun `OpenAPI marks connection session header as required`() {
+        val response = mockMvc.perform(get("/api-docs"))
+            .andExpect(status().isOk)
+            .andReturn()
+            .response
+            .contentAsString
+
+        val parameter = objectMapper.readTree(response)
+            .path("paths")
+            .path("/api/workout/parse")
+            .path("post")
+            .path("parameters")
+            .firstOrNull { it.path("name").asText() == ConnectionService.CONNECTION_SESSION_HEADER }
+
+        kotlin.test.assertEquals(true, parameter?.path("required")?.asBoolean())
     }
 
     @Test

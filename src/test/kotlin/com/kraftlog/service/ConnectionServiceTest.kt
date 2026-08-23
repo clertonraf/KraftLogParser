@@ -57,7 +57,7 @@ class ConnectionServiceTest {
 
     @Test
     fun `startPartnerGrant returns callback-bound redirect`() {
-        val result = service.startPartnerGrant("https://satzwerk.example", "https://client.example/return")
+        val result = service.startPartnerGrant("https://satzwerk.example")
         val authorizationUri = URI(result.authorizationUrl)
         val query = parseQuery(authorizationUri.rawQuery)
 
@@ -73,28 +73,35 @@ class ConnectionServiceTest {
     }
 
     @Test
-    fun `finishPartnerGrant returns partner-grant session`() {
-        val start = service.startPartnerGrant("https://satzwerk.example", "https://client.example/return")
-        val result = service.finishPartnerGrant(start.state, "grant-code-123")
+    fun `finishPartnerGrant returns partner-grant session from reusable credential material`() {
+        val start = service.startPartnerGrant("https://satzwerk.example")
+        val result = service.finishPartnerGrant(
+            state = start.state,
+            partnerGrantCredential = "partner-grant-credential-123"
+        )
         val session = codec.decode(result.connectionSession)
 
         assertEquals("partner-grant", session.credentialMode)
         assertEquals("https://satzwerk.example", session.baseUrl)
+        assertEquals("partner-grant-credential-123", session.sealedCredential)
     }
 
     @Test
     fun `finishPartnerGrant rejects blank state`() {
         assertFailsWith<IllegalArgumentException> {
-            service.finishPartnerGrant("   ", "grant-code-123")
+            service.finishPartnerGrant("   ", "partner-grant-credential-123")
         }
     }
 
     @Test
-    fun `finishPartnerGrant rejects blank code`() {
-        val start = service.startPartnerGrant("https://satzwerk.example", null)
+    fun `finishPartnerGrant rejects blank partner grant credential`() {
+        val start = service.startPartnerGrant("https://satzwerk.example")
 
         assertFailsWith<IllegalArgumentException> {
-            service.finishPartnerGrant(start.state, "   ")
+            service.finishPartnerGrant(
+                state = start.state,
+                partnerGrantCredential = "   "
+            )
         }
     }
 
@@ -102,12 +109,12 @@ class ConnectionServiceTest {
     fun `finishPartnerGrant rejects expired pending state`() {
         val mutableClock = MutableClock(Instant.parse("2026-08-23T12:00:00Z"))
         val expiringService = ConnectionService(codec, properties.copy(ttlSeconds = 5), mutableClock)
-        val start = expiringService.startPartnerGrant("https://satzwerk.example", null)
+        val start = expiringService.startPartnerGrant("https://satzwerk.example")
 
         mutableClock.advanceBy(Duration.ofSeconds(6))
 
         assertFailsWith<IllegalArgumentException> {
-            expiringService.finishPartnerGrant(start.state, "grant-code-123")
+            expiringService.finishPartnerGrant(start.state, "partner-grant-credential-123")
         }
     }
 
@@ -116,16 +123,16 @@ class ConnectionServiceTest {
         val mutableClock = MutableClock(Instant.parse("2026-08-23T12:00:00Z"))
         val expiringCodec = ConnectionSessionCodec(properties.copy(ttlSeconds = 5), mutableClock)
         val expiringService = ConnectionService(expiringCodec, properties.copy(ttlSeconds = 5), mutableClock)
-        val expired = expiringService.startPartnerGrant("https://satzwerk.example", null)
+        val expired = expiringService.startPartnerGrant("https://satzwerk.example")
 
         mutableClock.advanceBy(Duration.ofSeconds(6))
-        val fresh = expiringService.startPartnerGrant("https://satzwerk.example", null)
+        val fresh = expiringService.startPartnerGrant("https://satzwerk.example")
 
         assertFailsWith<IllegalArgumentException> {
-            expiringService.finishPartnerGrant(expired.state, "grant-code-123")
+            expiringService.finishPartnerGrant(expired.state, "partner-grant-credential-123")
         }
 
-        val result = expiringService.finishPartnerGrant(fresh.state, "grant-code-123")
+        val result = expiringService.finishPartnerGrant(fresh.state, "partner-grant-credential-123")
         val session = expiringCodec.decode(result.connectionSession)
         assertEquals("partner-grant", session.credentialMode)
     }

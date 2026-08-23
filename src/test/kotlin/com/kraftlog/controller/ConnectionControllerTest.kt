@@ -123,7 +123,7 @@ class ConnectionControllerTest {
         mockMvc.perform(
             post("/api/connection/partner-grant/start")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"baseUrl":"https://satzwerk.example","returnTo":"https://client.example/done"}""")
+                .content("""{"baseUrl":"https://satzwerk.example"}""")
         )
             .andExpect(status().isOk)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -166,7 +166,7 @@ class ConnectionControllerTest {
         mockMvc.perform(
             get("/api/connection/partner-grant/callback")
                 .param("state", state)
-                .param("code", "grant-code-123")
+                .param("partnerGrantCredential", "partner-grant-credential-123")
         )
             .andExpect(status().isOk)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -178,7 +178,7 @@ class ConnectionControllerTest {
     fun `partner grant callback returns 400 for missing state query parameter`() {
         mockMvc.perform(
             get("/api/connection/partner-grant/callback")
-                .param("code", "grant-code-123")
+                .param("partnerGrantCredential", "partner-grant-credential-123")
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
@@ -186,7 +186,7 @@ class ConnectionControllerTest {
     }
 
     @Test
-    fun `partner grant callback returns 400 for missing code query parameter`() {
+    fun `partner grant callback returns 400 for missing partner grant credential query parameter`() {
         val startResponse = mockMvc.perform(
             post("/api/connection/partner-grant/start")
                 .contentType(MediaType.APPLICATION_JSON)
@@ -205,7 +205,7 @@ class ConnectionControllerTest {
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
-            .andExpect(content().string("Missing required query parameter: code"))
+            .andExpect(content().string("Missing required query parameter: partnerGrantCredential"))
     }
 
     @Test
@@ -213,7 +213,7 @@ class ConnectionControllerTest {
         mockMvc.perform(
             get("/api/connection/partner-grant/callback")
                 .param("state", "missing-state")
-                .param("code", "grant-code-123")
+                .param("partnerGrantCredential", "partner-grant-credential-123")
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
@@ -238,7 +238,7 @@ class ConnectionControllerTest {
         mockMvc.perform(
             get("/api/connection/partner-grant/callback")
                 .param("state", state)
-                .param("code", "grant-code-123")
+                .param("partnerGrantCredential", "partner-grant-credential-123")
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))

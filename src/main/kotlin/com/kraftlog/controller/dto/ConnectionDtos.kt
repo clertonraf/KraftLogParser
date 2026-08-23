@@ -19,10 +19,7 @@ data class PatConnectResponse(
     val expiresAt: Instant
 )
 
-data class PartnerGrantStartRequest(
-    val baseUrl: String,
-    val returnTo: String? = null
-)
+data class PartnerGrantStartRequest(val baseUrl: String)
 
 data class PartnerGrantStartResponse(
     val authorizationUrl: String,

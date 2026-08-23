@@ -3,6 +3,8 @@ package com.kraftlog.controller
 import com.kraftlog.service.ConnectionService
 import com.kraftlog.service.WorkoutParserService
 import io.swagger.v3.oas.annotations.Operation
+import io.swagger.v3.oas.annotations.Parameter
+import io.swagger.v3.oas.annotations.enums.ParameterIn
 import io.swagger.v3.oas.annotations.media.Content
 import io.swagger.v3.oas.annotations.media.Schema
 import io.swagger.v3.oas.annotations.responses.ApiResponse
@@ -33,6 +35,12 @@ class WorkoutController(
     )
     fun parse(
         @RequestParam("file") file: MultipartFile?,
+        @Parameter(
+            `in` = ParameterIn.HEADER,
+            name = ConnectionService.CONNECTION_SESSION_HEADER,
+            description = "Short-lived connection session token from the connection endpoints",
+            required = true
+        )
         @RequestHeader(ConnectionService.CONNECTION_SESSION_HEADER, required = false) connectionSession: String?
     ): ResponseEntity<String> =
         try {
