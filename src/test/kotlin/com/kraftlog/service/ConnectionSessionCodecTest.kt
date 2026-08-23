@@ -16,8 +16,7 @@ class ConnectionSessionCodecTest {
     private val clock = Clock.fixed(Instant.parse("2026-08-23T12:00:00Z"), ZoneOffset.UTC)
     private val properties = ConnectionSessionProperties(
         secret = "01234567890123456789012345678901",
-        ttlSeconds = 900,
-        hostedCallbackBaseUrl = "https://parser.local"
+        ttlSeconds = 900
     )
 
     @Test

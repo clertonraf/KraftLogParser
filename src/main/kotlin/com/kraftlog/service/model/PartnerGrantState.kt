@@ -4,7 +4,8 @@ import java.time.Instant
 
 data class PartnerGrantState(
     val baseUrl: String,
-    val returnTo: String,
+    val clientId: String,
+    val grantedScopes: List<String>,
     val issuedAt: Instant,
     val expiresAt: Instant
 )

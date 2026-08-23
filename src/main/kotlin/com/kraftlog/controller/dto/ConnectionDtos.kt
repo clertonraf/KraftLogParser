@@ -11,7 +11,7 @@ data class PatConnectRequest(
     val pat: String
 )
 
-data class PatConnectResponse(
+data class ConnectionSessionResponse(
     val connectionSession: String,
     val baseUrl: String,
     val credentialMode: String,
@@ -21,15 +21,23 @@ data class PatConnectResponse(
 
 data class PartnerGrantStartRequest(
     val baseUrl: String,
-    val returnTo: String
+    val clientId: String,
+    val grantedScopes: List<String?>
 )
 
 data class PartnerGrantStartResponse(
-    val authorizationUrl: String,
-    val state: String
+    val state: String,
+    val grantSubmission: PartnerGrantSubmissionResponse
+)
+
+data class PartnerGrantSubmissionResponse(
+    val url: String,
+    val method: String,
+    val clientId: String,
+    val grantedScopes: List<String>
 )
 
 data class PartnerGrantCallbackRequest(
     val state: String,
-    val partnerGrantCredential: String
+    val accessToken: String
 )

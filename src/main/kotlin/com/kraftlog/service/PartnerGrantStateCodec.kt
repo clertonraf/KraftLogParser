@@ -29,11 +29,12 @@ class PartnerGrantStateCodec(
     )
     private val secureRandom = SecureRandom()
 
-    fun issue(baseUrl: String, returnTo: String): IssuedPartnerGrantState {
+    fun issue(baseUrl: String, clientId: String, grantedScopes: List<String>): IssuedPartnerGrantState {
         val issuedAt = Instant.now(clock)
         val state = PartnerGrantState(
             baseUrl = baseUrl,
-            returnTo = returnTo,
+            clientId = clientId,
+            grantedScopes = grantedScopes,
             issuedAt = issuedAt,
             expiresAt = issuedAt.plusSeconds(properties.ttlSeconds)
         )

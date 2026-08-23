@@ -1,19 +1,15 @@
 package com.kraftlog.service
 
-import com.kraftlog.config.ConnectionSessionProperties
 import com.kraftlog.service.model.ConnectionSession
 import org.springframework.stereotype.Service
 import java.net.URI
 import java.net.URISyntaxException
-import java.net.URLEncoder
-import java.nio.charset.StandardCharsets
 import java.time.Instant
 
 @Service
 class ConnectionService(
     private val codec: ConnectionSessionCodec,
-    private val partnerGrantStateCodec: PartnerGrantStateCodec,
-    private val properties: ConnectionSessionProperties
+    private val partnerGrantStateCodec: PartnerGrantStateCodec
 ) {
     companion object {
         const val CONNECTION_SESSION_HEADER = "X-Connection-Session"
@@ -27,35 +23,36 @@ class ConnectionService(
         return issueSession(normalizeBaseUrl(baseUrl), "pat", pat.trim())
     }
 
-    fun startPartnerGrant(baseUrl: String, returnTo: String): PartnerGrantStartResult {
+    fun startPartnerGrant(baseUrl: String, clientId: String, grantedScopes: List<String?>): PartnerGrantStartResult {
         val normalizedBaseUrl = normalizeBaseUrl(baseUrl)
-        val normalizedReturnTo = normalizeReturnTo(returnTo)
-        val state = partnerGrantStateCodec.issue(normalizedBaseUrl, normalizedReturnTo).token
-
-        val callback = "${properties.hostedCallbackBaseUrl.trimEnd('/')}/api/connection/partner-grant/callback"
-        val authorizationUrl =
-            "${normalizedBaseUrl}/partner-grant/authorize?state=${urlEncode(state)}&redirect_uri=${urlEncode(callback)}"
+        val normalizedClientId = normalizeClientId(clientId)
+        val normalizedGrantedScopes = normalizeGrantedScopes(grantedScopes)
+        val state = partnerGrantStateCodec.issue(
+            normalizedBaseUrl,
+            normalizedClientId,
+            normalizedGrantedScopes
+        ).token
 
         return PartnerGrantStartResult(
-            authorizationUrl = authorizationUrl,
-            state = state
+            state = state,
+            grantSubmission = PartnerGrantSubmission(
+                url = "$normalizedBaseUrl/api/partner-grants",
+                method = "POST",
+                clientId = normalizedClientId,
+                grantedScopes = normalizedGrantedScopes
+            )
         )
     }
 
-    fun finishPartnerGrant(state: String, partnerGrantCredential: String): PartnerGrantFinishResult {
+    fun finishPartnerGrant(state: String, accessToken: String): ConnectResult {
         require(state.isNotBlank()) { "Partner grant state is required" }
-        require(partnerGrantCredential.isNotBlank()) { "Partner grant credential is required" }
+        require(accessToken.isNotBlank()) { "Access token is required" }
 
         val pending = partnerGrantStateCodec.decode(state.trim())
-        val issuedSession = issueSession(
+        return issueSession(
             baseUrl = pending.baseUrl,
             credentialMode = "partner-grant",
-            sealedCredential = partnerGrantCredential.trim()
-        )
-
-        return PartnerGrantFinishResult(
-            returnTo = pending.returnTo,
-            connectionSession = issuedSession.connectionSession
+            sealedCredential = accessToken.trim()
         )
     }
 
@@ -105,37 +102,31 @@ class ConnectionService(
         return "$scheme://$host$portSuffix"
     }
 
-    private fun normalizeReturnTo(returnTo: String): String {
-        require(returnTo.isNotBlank()) { "Return URL is required" }
-        val uri = try {
-            URI(returnTo.trim())
-        } catch (_: URISyntaxException) {
-            throw IllegalArgumentException("Return URL must be a valid URI")
-        }
-
-        val scheme = uri.scheme?.lowercase()
-        require(scheme == "http" || scheme == "https") { "Return URL must use http or https" }
-        require(uri.isAbsolute) { "Return URL must be absolute" }
-        require(uri.rawUserInfo == null) { "Return URL must not include user info" }
-        require(uri.rawFragment == null) { "Return URL must not include a fragment" }
-
-        val host = uri.host?.lowercase()
-        require(!host.isNullOrBlank()) { "Return URL must include a host" }
-        require(uri.port == -1 || uri.port in 1..65535) { "Return URL port must be between 1 and 65535" }
-
-        val portSuffix = if (uri.port == -1) "" else ":${uri.port}"
-        val path = uri.rawPath.orEmpty()
-        val querySuffix = uri.rawQuery?.let { "?$it" }.orEmpty()
-        return "$scheme://$host$portSuffix$path$querySuffix"
+    private fun normalizeClientId(clientId: String): String {
+        require(clientId.isNotBlank()) { "Client ID is required" }
+        return clientId.trim()
     }
 
-    private fun urlEncode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
+    private fun normalizeGrantedScopes(grantedScopes: List<String?>): List<String> {
+        require(grantedScopes.isNotEmpty()) { "Granted scopes are required" }
+        require(grantedScopes.none { it == null }) { "Granted scopes must not contain nulls" }
+        val normalizedScopes = grantedScopes.map { it!!.trim() }
+        require(normalizedScopes.none { it.isBlank() }) { "Granted scopes must not contain blanks" }
+        return normalizedScopes
+    }
 
     data class ConfirmBaseUrlResult(val normalizedBaseUrl: String)
 
     data class PartnerGrantStartResult(
-        val authorizationUrl: String,
-        val state: String
+        val state: String,
+        val grantSubmission: PartnerGrantSubmission
+    )
+
+    data class PartnerGrantSubmission(
+        val url: String,
+        val method: String,
+        val clientId: String,
+        val grantedScopes: List<String>
     )
 
     data class ConnectResult(
@@ -146,8 +137,4 @@ class ConnectionService(
         val expiresAt: Instant
     )
 
-    data class PartnerGrantFinishResult(
-        val returnTo: String,
-        val connectionSession: String
-    )
 }

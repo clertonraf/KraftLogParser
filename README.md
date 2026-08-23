@@ -52,9 +52,6 @@ Set these environment variables before starting the API:
 |----------|----------|---------|---------|
 | `CONNECTION_SESSION_SECRET` | Yes | None | Signing secret for connection sessions. Must be at least 32 characters. |
 | `CONNECTION_SESSION_TTL_SECONDS` | No | `900` | Connection session lifetime in seconds. |
-| `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL` | No | `http://localhost:8080` | Public origin used to build the hosted partner-grant callback URL. |
-
-`POST /api/connection/partner-grant/start` uses `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL` to build the `redirect_uri` that Satzwerk calls back.
 
 ## Running locally
 
@@ -71,7 +68,7 @@ The API starts on port **8080**.
 
 ## API
 
-The connection endpoints return JSON on success, except the hosted partner-grant callback, which returns an HTML handoff page. Invalid input still returns plain-text `400 Bad Request`.
+The connection endpoints return JSON on success. Invalid input still returns plain-text `400 Bad Request`.
 
 ### `POST /api/connection/base-url/confirm`
 
@@ -120,44 +117,58 @@ Create a short-lived connection session from a Satzwerk Personal Access Token.
 
 ### `POST /api/connection/partner-grant/start`
 
-Start the hosted partner-grant flow.
+Start the hosted partner-grant flow by requesting a provider-aligned grant submission contract.
 
 **Request body**
 
 ```json
 {
   "baseUrl": "https://satzwerk.example",
-  "returnTo": "https://importer.example/connection/complete"
+  "clientId": "importer-cli",
+  "grantedScopes": ["workouts:read", "profile:read"]
 }
 ```
 
-`returnTo` must be an absolute `http` or `https` client URL. The response includes an authorization URL whose `redirect_uri` points at this service's callback endpoint, built from `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL`. The returned `state` is a short-lived encrypted token; the server does not keep pending hosted-flow state in memory.
+The response returns a short-lived encrypted `state` token plus the provider request the importer should submit to Satzwerk's supported `POST {baseUrl}/api/partner-grants` endpoint. The server does not keep pending hosted-flow state in memory.
 
 **Response `200 OK`**
 
 ```json
 {
-  "authorizationUrl": "https://satzwerk.example/partner-grant/authorize?state=<state>&redirect_uri=https%3A%2F%2Flocalhost%3A8080%2Fapi%2Fconnection%2Fpartner-grant%2Fcallback",
-  "state": "<state>"
+  "state": "<state>",
+  "grantSubmission": {
+    "url": "https://satzwerk.example/api/partner-grants",
+    "method": "POST",
+    "clientId": "importer-cli",
+    "grantedScopes": ["workouts:read", "profile:read"]
+  }
 }
 ```
 
 ### `POST /api/connection/partner-grant/callback`
 
-Finish the hosted partner-grant flow by POSTing `state` and `partnerGrantCredential` in the request body. The callback must provide reusable partner-grant credential material, not a one-time authorization code.
+Finish the hosted partner-grant flow by POSTing the `state` token and the reusable `accessToken` returned by Satzwerk's `POST /api/partner-grants` response.
 
 **Request body**
 
 ```json
 {
   "state": "<state>",
-  "partnerGrantCredential": "<partner-grant-credential>"
+  "accessToken": "<partner-grant-access-token>"
 }
 ```
 
 **Response `200 OK`**
 
-Returns an HTML page with `Cache-Control: no-store` / `Pragma: no-cache` style headers. The page auto-submits a `POST` form back to `returnTo` with a hidden `connectionSession` field, so the external importer receives the bearer token in the request body instead of a URL.
+```json
+{
+  "connectionSession": "<signed-session-token>",
+  "baseUrl": "https://satzwerk.example",
+  "credentialMode": "partner-grant",
+  "issuedAt": "2026-08-23T12:00:00Z",
+  "expiresAt": "2026-08-23T12:15:00Z"
+}
+```
 
 ### `POST /api/workout/parse`
 

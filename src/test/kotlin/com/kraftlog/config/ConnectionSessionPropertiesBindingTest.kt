@@ -15,15 +15,13 @@ class ConnectionSessionPropertiesBindingTest {
         contextRunner
             .withPropertyValues(
                 "connection.session.secret=12345678901234567890123456789012",
-                "connection.session.ttl-seconds=120",
-                "connection.session.hosted-callback-base-url=https://parser.example"
+                "connection.session.ttl-seconds=120"
             )
             .run { context ->
                 val properties = context.getBean(ConnectionSessionProperties::class.java)
 
                 assertEquals("12345678901234567890123456789012", properties.secret)
                 assertEquals(120, properties.ttlSeconds)
-                assertEquals("https://parser.example", properties.hostedCallbackBaseUrl)
             }
     }
 
@@ -31,8 +29,7 @@ class ConnectionSessionPropertiesBindingTest {
     fun `context fails when connection session secret is missing`() {
         contextRunner
             .withPropertyValues(
-                "connection.session.ttl-seconds=120",
-                "connection.session.hosted-callback-base-url=https://parser.example"
+                "connection.session.ttl-seconds=120"
             )
             .run { context ->
                 assertNotNull(context.startupFailure)
@@ -44,8 +41,7 @@ class ConnectionSessionPropertiesBindingTest {
         contextRunner
             .withPropertyValues(
                 "connection.session.secret=too-short",
-                "connection.session.ttl-seconds=120",
-                "connection.session.hosted-callback-base-url=https://parser.example"
+                "connection.session.ttl-seconds=120"
             )
             .run { context ->
                 assertNotNull(context.startupFailure)
