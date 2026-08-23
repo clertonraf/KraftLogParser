@@ -222,6 +222,7 @@ curl \
 ## Running with Docker
 
 ```bash
+export CONNECTION_SESSION_SECRET=change-me-to-a-secret-with-at-least-32-characters
 docker compose up
 ```
 
@@ -231,7 +232,10 @@ Or pull the image directly:
 
 ```bash
 docker pull ghcr.io/clertonraf/kraftlogparser:latest
-docker run -p 8080:8080 ghcr.io/clertonraf/kraftlogparser:latest
+docker run \
+  -e CONNECTION_SESSION_SECRET="$CONNECTION_SESSION_SECRET" \
+  -p 8080:8080 \
+  ghcr.io/clertonraf/kraftlogparser:latest
 ```
 
 ## Building the Docker image locally
