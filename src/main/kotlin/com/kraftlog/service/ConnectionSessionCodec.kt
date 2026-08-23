@@ -21,6 +21,22 @@ class ConnectionSessionCodec(
     private val encoder = Base64.getUrlEncoder().withoutPadding()
     private val decoder = Base64.getUrlDecoder()
 
+    fun issue(baseUrl: String, credentialMode: String, sealedCredential: String): IssuedConnectionSession {
+        val issuedAt = Instant.now(clock)
+        val session = ConnectionSession(
+            baseUrl = baseUrl,
+            credentialMode = credentialMode,
+            sealedCredential = sealedCredential,
+            issuedAt = issuedAt,
+            expiresAt = issuedAt.plusSeconds(properties.ttlSeconds)
+        )
+
+        return IssuedConnectionSession(
+            token = encode(session),
+            session = session
+        )
+    }
+
     fun encode(session: ConnectionSession): String {
         validateSessionWindow(session)
         val payload = objectMapper.writeValueAsBytes(session)
@@ -54,4 +70,9 @@ class ConnectionSessionCodec(
         mac.init(key)
         return mac.doFinal(payload)
     }
+
+    data class IssuedConnectionSession(
+        val token: String,
+        val session: ConnectionSession
+    )
 }
