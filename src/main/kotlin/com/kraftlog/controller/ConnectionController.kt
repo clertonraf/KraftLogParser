@@ -10,6 +10,7 @@ import com.kraftlog.controller.dto.PatConnectResponse
 import com.kraftlog.service.ConnectionService
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
@@ -80,5 +81,14 @@ class ConnectionController(
 
     @ExceptionHandler(IllegalArgumentException::class)
     fun handleBadRequest(error: IllegalArgumentException): ResponseEntity<String> =
-        ResponseEntity.badRequest().body(error.message)
+        badRequest(error.message)
+
+    @ExceptionHandler(MissingServletRequestParameterException::class)
+    fun handleMissingRequestParameter(error: MissingServletRequestParameterException): ResponseEntity<String> =
+        badRequest("Missing required query parameter: ${error.parameterName}")
+
+    private fun badRequest(message: String?): ResponseEntity<String> =
+        ResponseEntity.badRequest()
+            .contentType(MediaType.TEXT_PLAIN)
+            .body(message)
 }

@@ -29,11 +29,6 @@ data class PartnerGrantStartResponse(
     val state: String
 )
 
-data class PartnerGrantCallbackRequest(
-    val state: String,
-    val code: String
-)
-
 data class PartnerGrantCallbackResponse(
     val connectionSession: String,
     val baseUrl: String,

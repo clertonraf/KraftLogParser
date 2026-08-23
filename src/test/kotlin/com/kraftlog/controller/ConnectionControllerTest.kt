@@ -9,7 +9,6 @@ import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.http.MediaType
-import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
@@ -140,15 +139,8 @@ class ConnectionControllerTest {
                 .param("code", "grant-code-123")
         )
             .andExpect(status().isBadRequest)
-            .andExpect { result ->
-                val error = result.resolvedException
-                require(error is MissingServletRequestParameterException) {
-                    "Expected MissingServletRequestParameterException but got ${error?.javaClass?.name}"
-                }
-                require(error.parameterName == "state") {
-                    "Expected missing parameter 'state' but got '${error.parameterName}'"
-                }
-            }
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+            .andExpect(content().string("Missing required query parameter: state"))
     }
 
     @Test
@@ -170,15 +162,8 @@ class ConnectionControllerTest {
                 .param("state", state)
         )
             .andExpect(status().isBadRequest)
-            .andExpect { result ->
-                val error = result.resolvedException
-                require(error is MissingServletRequestParameterException) {
-                    "Expected MissingServletRequestParameterException but got ${error?.javaClass?.name}"
-                }
-                require(error.parameterName == "code") {
-                    "Expected missing parameter 'code' but got '${error.parameterName}'"
-                }
-            }
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+            .andExpect(content().string("Missing required query parameter: code"))
     }
 
     @Test
