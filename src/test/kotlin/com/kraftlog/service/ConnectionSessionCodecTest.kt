@@ -3,11 +3,14 @@ package com.kraftlog.service
 import com.kraftlog.config.ConnectionSessionProperties
 import com.kraftlog.service.model.ConnectionSession
 import org.junit.jupiter.api.Test
+import java.nio.charset.StandardCharsets
 import java.time.Clock
 import java.time.Instant
 import java.time.ZoneOffset
+import java.util.Base64
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 
 class ConnectionSessionCodecTest {
     private val clock = Clock.fixed(Instant.parse("2026-08-23T12:00:00Z"), ZoneOffset.UTC)
@@ -32,6 +35,30 @@ class ConnectionSessionCodecTest {
         val decoded = codec.decode(token)
 
         assertEquals(session, decoded)
+    }
+
+    @Test
+    fun `encode keeps credential payload opaque`() {
+        val codec = ConnectionSessionCodec(properties, clock)
+        val session = ConnectionSession(
+            baseUrl = "https://satzwerk.example",
+            credentialMode = "pat",
+            sealedCredential = "pat-123-secret",
+            issuedAt = Instant.parse("2026-08-23T12:00:00Z"),
+            expiresAt = Instant.parse("2026-08-23T12:15:00Z")
+        )
+
+        val exposedContent = codec.encode(session)
+            .split('.')
+            .mapNotNull { segment ->
+                runCatching {
+                    String(Base64.getUrlDecoder().decode(segment), StandardCharsets.UTF_8)
+                }.getOrNull()
+            }
+            .joinToString("\n")
+
+        assertFalse(exposedContent.contains(session.sealedCredential))
+        assertFalse(exposedContent.contains(session.baseUrl))
     }
 
     @Test

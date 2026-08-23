@@ -3,8 +3,13 @@ package com.kraftlog.service
 import com.kraftlog.config.ConnectionSessionProperties
 import org.junit.jupiter.api.Test
 import java.time.Clock
+import java.time.Duration
 import java.time.Instant
+import java.time.ZoneId
 import java.time.ZoneOffset
+import java.net.URI
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -44,11 +49,26 @@ class ConnectionServiceTest {
     }
 
     @Test
+    fun `connectWithPat rejects blank pat`() {
+        assertFailsWith<IllegalArgumentException> {
+            service.connectWithPat("https://satzwerk.example", "   ")
+        }
+    }
+
+    @Test
     fun `startPartnerGrant returns callback-bound redirect`() {
         val result = service.startPartnerGrant("https://satzwerk.example", "https://client.example/return")
+        val authorizationUri = URI(result.authorizationUrl)
+        val query = parseQuery(authorizationUri.rawQuery)
 
-        assertTrue(result.authorizationUrl.contains("state="))
-        assertTrue(result.authorizationUrl.contains("redirect_uri="))
+        assertEquals("https", authorizationUri.scheme)
+        assertEquals("satzwerk.example", authorizationUri.host)
+        assertEquals("/partner-grant/authorize", authorizationUri.path)
+        assertEquals(result.state, query["state"])
+        assertEquals(
+            "https://parser.local/api/connection/partner-grant/callback",
+            query["redirect_uri"]
+        )
         assertTrue(result.state.isNotBlank())
     }
 
@@ -63,6 +83,54 @@ class ConnectionServiceTest {
     }
 
     @Test
+    fun `finishPartnerGrant rejects blank state`() {
+        assertFailsWith<IllegalArgumentException> {
+            service.finishPartnerGrant("   ", "grant-code-123")
+        }
+    }
+
+    @Test
+    fun `finishPartnerGrant rejects blank code`() {
+        val start = service.startPartnerGrant("https://satzwerk.example", null)
+
+        assertFailsWith<IllegalArgumentException> {
+            service.finishPartnerGrant(start.state, "   ")
+        }
+    }
+
+    @Test
+    fun `finishPartnerGrant rejects expired pending state`() {
+        val mutableClock = MutableClock(Instant.parse("2026-08-23T12:00:00Z"))
+        val expiringService = ConnectionService(codec, properties.copy(ttlSeconds = 5), mutableClock)
+        val start = expiringService.startPartnerGrant("https://satzwerk.example", null)
+
+        mutableClock.advanceBy(Duration.ofSeconds(6))
+
+        assertFailsWith<IllegalArgumentException> {
+            expiringService.finishPartnerGrant(start.state, "grant-code-123")
+        }
+    }
+
+    @Test
+    fun `finishPartnerGrant evicts expired state and leaves fresh state valid`() {
+        val mutableClock = MutableClock(Instant.parse("2026-08-23T12:00:00Z"))
+        val expiringCodec = ConnectionSessionCodec(properties.copy(ttlSeconds = 5), mutableClock)
+        val expiringService = ConnectionService(expiringCodec, properties.copy(ttlSeconds = 5), mutableClock)
+        val expired = expiringService.startPartnerGrant("https://satzwerk.example", null)
+
+        mutableClock.advanceBy(Duration.ofSeconds(6))
+        val fresh = expiringService.startPartnerGrant("https://satzwerk.example", null)
+
+        assertFailsWith<IllegalArgumentException> {
+            expiringService.finishPartnerGrant(expired.state, "grant-code-123")
+        }
+
+        val result = expiringService.finishPartnerGrant(fresh.state, "grant-code-123")
+        val session = expiringCodec.decode(result.connectionSession)
+        assertEquals("partner-grant", session.credentialMode)
+    }
+
+    @Test
     fun `verifyConnectionSession returns decoded session`() {
         val connection = service.connectWithPat("https://satzwerk.example", "pat-123")
 
@@ -70,5 +138,57 @@ class ConnectionServiceTest {
 
         assertEquals("pat", session.credentialMode)
         assertEquals("https://satzwerk.example", session.baseUrl)
+    }
+
+    @Test
+    fun `confirmBaseUrl rejects non-origin components`() {
+        listOf(
+            "https://satzwerk.example/path",
+            "https://satzwerk.example?query=1",
+            "https://satzwerk.example#fragment",
+            "https://user:s3cret@satzwerk.example"
+        ).forEach { candidate ->
+            assertFailsWith<IllegalArgumentException>(candidate) {
+                service.confirmBaseUrl(candidate)
+            }
+        }
+    }
+
+    @Test
+    fun `confirmBaseUrl rejects invalid port`() {
+        assertFailsWith<IllegalArgumentException> {
+            service.confirmBaseUrl("https://satzwerk.example:99999")
+        }
+    }
+
+    private fun parseQuery(rawQuery: String?): Map<String, String> {
+        if (rawQuery.isNullOrBlank()) {
+            return emptyMap()
+        }
+
+        return rawQuery.split("&")
+            .associate { parameter ->
+                val parts = parameter.split("=", limit = 2)
+                val name = URLDecoder.decode(parts[0], StandardCharsets.UTF_8)
+                val value = parts.getOrNull(1)?.let { URLDecoder.decode(it, StandardCharsets.UTF_8) }
+                name to value.orEmpty()
+            }
+    }
+
+    private class MutableClock(initialInstant: Instant) : Clock() {
+        private var currentInstant = initialInstant
+
+        override fun getZone(): ZoneId = ZoneOffset.UTC
+
+        override fun withZone(zone: ZoneId?): Clock {
+            require(zone == ZoneOffset.UTC) { "MutableClock only supports UTC" }
+            return this
+        }
+
+        override fun instant(): Instant = currentInstant
+
+        fun advanceBy(duration: Duration) {
+            currentInstant = currentInstant.plus(duration)
+        }
     }
 }
