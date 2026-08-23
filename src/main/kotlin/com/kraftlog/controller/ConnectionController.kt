@@ -1,0 +1,84 @@
+package com.kraftlog.controller
+
+import com.kraftlog.controller.dto.ConfirmBaseUrlRequest
+import com.kraftlog.controller.dto.ConfirmBaseUrlResponse
+import com.kraftlog.controller.dto.PartnerGrantCallbackRequest
+import com.kraftlog.controller.dto.PartnerGrantCallbackResponse
+import com.kraftlog.controller.dto.PartnerGrantStartRequest
+import com.kraftlog.controller.dto.PartnerGrantStartResponse
+import com.kraftlog.controller.dto.PatConnectRequest
+import com.kraftlog.controller.dto.PatConnectResponse
+import com.kraftlog.service.ConnectionService
+import org.springframework.http.MediaType
+import org.springframework.http.ResponseEntity
+import org.springframework.web.bind.annotation.ExceptionHandler
+import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.ModelAttribute
+import org.springframework.web.bind.annotation.PostMapping
+import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestMapping
+import org.springframework.web.bind.annotation.RestController
+
+@RestController
+@RequestMapping("/api/connection")
+class ConnectionController(
+    private val connectionService: ConnectionService
+) {
+    @PostMapping(
+        "/base-url/confirm",
+        consumes = [MediaType.APPLICATION_JSON_VALUE],
+        produces = [MediaType.APPLICATION_JSON_VALUE]
+    )
+    fun confirmBaseUrl(@RequestBody request: ConfirmBaseUrlRequest): ResponseEntity<ConfirmBaseUrlResponse> {
+        val result = connectionService.confirmBaseUrl(request.baseUrl)
+        return ResponseEntity.ok(ConfirmBaseUrlResponse(result.normalizedBaseUrl))
+    }
+
+    @PostMapping(
+        "/pat",
+        consumes = [MediaType.APPLICATION_JSON_VALUE],
+        produces = [MediaType.APPLICATION_JSON_VALUE]
+    )
+    fun connectWithPat(@RequestBody request: PatConnectRequest): ResponseEntity<PatConnectResponse> {
+        val result = connectionService.connectWithPat(request.baseUrl, request.pat)
+        return ResponseEntity.ok(
+            PatConnectResponse(
+                connectionSession = result.connectionSession,
+                baseUrl = result.baseUrl,
+                credentialMode = result.credentialMode,
+                issuedAt = result.issuedAt,
+                expiresAt = result.expiresAt
+            )
+        )
+    }
+
+    @PostMapping(
+        "/partner-grant/start",
+        consumes = [MediaType.APPLICATION_JSON_VALUE],
+        produces = [MediaType.APPLICATION_JSON_VALUE]
+    )
+    fun startPartnerGrant(@RequestBody request: PartnerGrantStartRequest): ResponseEntity<PartnerGrantStartResponse> {
+        val result = connectionService.startPartnerGrant(request.baseUrl, request.returnTo)
+        return ResponseEntity.ok(PartnerGrantStartResponse(result.authorizationUrl, result.state))
+    }
+
+    @GetMapping("/partner-grant/callback", produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun finishPartnerGrant(
+        @ModelAttribute request: PartnerGrantCallbackRequest
+    ): ResponseEntity<PartnerGrantCallbackResponse> {
+        val result = connectionService.finishPartnerGrant(request.state, request.code)
+        return ResponseEntity.ok(
+            PartnerGrantCallbackResponse(
+                connectionSession = result.connectionSession,
+                baseUrl = result.baseUrl,
+                credentialMode = result.credentialMode,
+                issuedAt = result.issuedAt,
+                expiresAt = result.expiresAt
+            )
+        )
+    }
+
+    @ExceptionHandler(IllegalArgumentException::class)
+    fun handleBadRequest(error: IllegalArgumentException): ResponseEntity<String> =
+        ResponseEntity.badRequest().body(error.message)
+}
