@@ -7,22 +7,17 @@ import java.net.URI
 import java.net.URISyntaxException
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.time.Clock
 import java.time.Instant
-import java.util.UUID
-import java.util.concurrent.ConcurrentHashMap
 
 @Service
 class ConnectionService(
     private val codec: ConnectionSessionCodec,
-    private val properties: ConnectionSessionProperties,
-    private val clock: Clock = Clock.systemUTC()
+    private val partnerGrantStateCodec: PartnerGrantStateCodec,
+    private val properties: ConnectionSessionProperties
 ) {
     companion object {
         const val CONNECTION_SESSION_HEADER = "X-Connection-Session"
     }
-
-    private val pendingStates = ConcurrentHashMap<String, PendingGrant>()
 
     fun confirmBaseUrl(baseUrl: String): ConfirmBaseUrlResult =
         ConfirmBaseUrlResult(normalizedBaseUrl = normalizeBaseUrl(baseUrl))
@@ -32,15 +27,10 @@ class ConnectionService(
         return issueSession(normalizeBaseUrl(baseUrl), "pat", pat.trim())
     }
 
-    fun startPartnerGrant(baseUrl: String): PartnerGrantStartResult {
-        val now = Instant.now(clock)
-        evictExpiredPendingStates(now)
+    fun startPartnerGrant(baseUrl: String, returnTo: String): PartnerGrantStartResult {
         val normalizedBaseUrl = normalizeBaseUrl(baseUrl)
-        val state = UUID.randomUUID().toString()
-        pendingStates[state] = PendingGrant(
-            baseUrl = normalizedBaseUrl,
-            expiresAt = now.plusSeconds(properties.ttlSeconds)
-        )
+        val normalizedReturnTo = normalizeReturnTo(returnTo)
+        val state = partnerGrantStateCodec.issue(normalizedBaseUrl, normalizedReturnTo).token
 
         val callback = "${properties.hostedCallbackBaseUrl.trimEnd('/')}/api/connection/partner-grant/callback"
         val authorizationUrl =
@@ -52,20 +42,21 @@ class ConnectionService(
         )
     }
 
-    fun finishPartnerGrant(state: String, partnerGrantCredential: String): ConnectResult {
+    fun finishPartnerGrant(state: String, partnerGrantCredential: String): PartnerGrantFinishResult {
         require(state.isNotBlank()) { "Partner grant state is required" }
         require(partnerGrantCredential.isNotBlank()) { "Partner grant credential is required" }
 
-        val now = Instant.now(clock)
-        val pending = pendingStates.remove(state.trim())
-            ?: run {
-                evictExpiredPendingStates(now)
-                throw IllegalArgumentException("Invalid partner grant state")
-            }
-        evictExpiredPendingStates(now)
-        require(pending.expiresAt.isAfter(now)) { "Partner grant state expired" }
+        val pending = partnerGrantStateCodec.decode(state.trim())
+        val issuedSession = issueSession(
+            baseUrl = pending.baseUrl,
+            credentialMode = "partner-grant",
+            sealedCredential = partnerGrantCredential.trim()
+        )
 
-        return issueSession(pending.baseUrl, "partner-grant", partnerGrantCredential.trim())
+        return PartnerGrantFinishResult(
+            returnTo = pending.returnTo,
+            connectionSession = issuedSession.connectionSession
+        )
     }
 
     fun requireConnectionSession(token: String?): ConnectionSession {
@@ -114,11 +105,31 @@ class ConnectionService(
         return "$scheme://$host$portSuffix"
     }
 
-    private fun urlEncode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
+    private fun normalizeReturnTo(returnTo: String): String {
+        require(returnTo.isNotBlank()) { "Return URL is required" }
+        val uri = try {
+            URI(returnTo.trim())
+        } catch (_: URISyntaxException) {
+            throw IllegalArgumentException("Return URL must be a valid URI")
+        }
 
-    private fun evictExpiredPendingStates(now: Instant) {
-        pendingStates.entries.removeIf { !it.value.expiresAt.isAfter(now) }
+        val scheme = uri.scheme?.lowercase()
+        require(scheme == "http" || scheme == "https") { "Return URL must use http or https" }
+        require(uri.isAbsolute) { "Return URL must be absolute" }
+        require(uri.rawUserInfo == null) { "Return URL must not include user info" }
+        require(uri.rawFragment == null) { "Return URL must not include a fragment" }
+
+        val host = uri.host?.lowercase()
+        require(!host.isNullOrBlank()) { "Return URL must include a host" }
+        require(uri.port == -1 || uri.port in 1..65535) { "Return URL port must be between 1 and 65535" }
+
+        val portSuffix = if (uri.port == -1) "" else ":${uri.port}"
+        val path = uri.rawPath.orEmpty()
+        val querySuffix = uri.rawQuery?.let { "?$it" }.orEmpty()
+        return "$scheme://$host$portSuffix$path$querySuffix"
     }
+
+    private fun urlEncode(value: String): String = URLEncoder.encode(value, StandardCharsets.UTF_8)
 
     data class ConfirmBaseUrlResult(val normalizedBaseUrl: String)
 
@@ -135,8 +146,8 @@ class ConnectionService(
         val expiresAt: Instant
     )
 
-    private data class PendingGrant(
-        val baseUrl: String,
-        val expiresAt: Instant
+    data class PartnerGrantFinishResult(
+        val returnTo: String,
+        val connectionSession: String
     )
 }

@@ -71,7 +71,7 @@ The API starts on port **8080**.
 
 ## API
 
-The connection endpoints return JSON on success and plain-text `400 Bad Request` responses for invalid input.
+The connection endpoints return JSON on success, except the hosted partner-grant callback, which returns an HTML handoff page. Invalid input still returns plain-text `400 Bad Request`.
 
 ### `POST /api/connection/base-url/confirm`
 
@@ -126,11 +126,12 @@ Start the hosted partner-grant flow.
 
 ```json
 {
-  "baseUrl": "https://satzwerk.example"
+  "baseUrl": "https://satzwerk.example",
+  "returnTo": "https://importer.example/connection/complete"
 }
 ```
 
-The response includes an authorization URL whose `redirect_uri` points at this service's callback endpoint, built from `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL`.
+`returnTo` must be an absolute `http` or `https` client URL. The response includes an authorization URL whose `redirect_uri` points at this service's callback endpoint, built from `CONNECTION_SESSION_HOSTED_CALLBACK_BASE_URL`. The returned `state` is a short-lived encrypted token; the server does not keep pending hosted-flow state in memory.
 
 **Response `200 OK`**
 
@@ -141,29 +142,22 @@ The response includes an authorization URL whose `redirect_uri` points at this s
 }
 ```
 
-### `GET /api/connection/partner-grant/callback`
+### `POST /api/connection/partner-grant/callback`
 
-Finish the hosted partner-grant flow after Satzwerk redirects back with `state` and `partnerGrantCredential` query parameters. The callback must provide reusable partner-grant credential material, not a one-time authorization code.
+Finish the hosted partner-grant flow by POSTing `state` and `partnerGrantCredential` in the request body. The callback must provide reusable partner-grant credential material, not a one-time authorization code.
 
-**Example**
+**Request body**
 
-```text
-GET /api/connection/partner-grant/callback?state=<state>&partnerGrantCredential=<partner-grant-credential>
+```json
+{
+  "state": "<state>",
+  "partnerGrantCredential": "<partner-grant-credential>"
+}
 ```
 
 **Response `200 OK`**
 
-```json
-{
-  "connectionSession": "<signed-session-token>",
-  "baseUrl": "https://satzwerk.example",
-  "credentialMode": "partner-grant",
-  "issuedAt": "2026-08-23T12:00:00Z",
-  "expiresAt": "2026-08-23T12:15:00Z"
-}
-```
-
-The connection session seals that partner-grant credential material for later backend requests.
+Returns an HTML page with `Cache-Control: no-store` / `Pragma: no-cache` style headers. The page auto-submits a `POST` form back to `returnTo` with a hidden `connectionSession` field, so the external importer receives the bearer token in the request body instead of a URL.
 
 ### `POST /api/workout/parse`
 

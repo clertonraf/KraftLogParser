@@ -10,9 +10,9 @@ import org.springframework.boot.test.context.TestConfiguration
 import org.springframework.context.annotation.Bean
 import org.springframework.http.MediaType
 import org.springframework.test.web.servlet.MockMvc
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.header
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import org.springframework.context.annotation.Import
@@ -123,7 +123,7 @@ class ConnectionControllerTest {
         mockMvc.perform(
             post("/api/connection/partner-grant/start")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"baseUrl":"https://satzwerk.example"}""")
+                .content("""{"baseUrl":"https://satzwerk.example","returnTo":"https://importer.example/connection/complete"}""")
         )
             .andExpect(status().isOk)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -136,7 +136,7 @@ class ConnectionControllerTest {
         mockMvc.perform(
             post("/api/connection/partner-grant/start")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"baseUrl":"https://satzwerk.example"}""")
+                .content("""{"baseUrl":"https://satzwerk.example","returnTo":"https://importer.example/connection/complete"}""")
         )
             .andExpect(status().isOk)
             .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
@@ -150,11 +150,23 @@ class ConnectionControllerTest {
     }
 
     @Test
-    fun `partner grant callback returns connection session`() {
+    fun `partner grant start returns 400 with plain text for invalid returnTo`() {
+        mockMvc.perform(
+            post("/api/connection/partner-grant/start")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"baseUrl":"https://satzwerk.example","returnTo":"javascript:alert(1)"}""")
+        )
+            .andExpect(status().isBadRequest)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
+            .andExpect(content().string("Return URL must use http or https"))
+    }
+
+    @Test
+    fun `partner grant callback posts connection session back to returnTo`() {
         val startResponse = mockMvc.perform(
             post("/api/connection/partner-grant/start")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"baseUrl":"https://satzwerk.example"}""")
+                .content("""{"baseUrl":"https://satzwerk.example","returnTo":"https://importer.example/connection/complete?source=cli"}""")
         )
             .andExpect(status().isOk)
             .andReturn()
@@ -164,33 +176,42 @@ class ConnectionControllerTest {
         val state = objectMapper.readTree(startResponse).get("state").asText()
 
         mockMvc.perform(
-            get("/api/connection/partner-grant/callback")
-                .param("state", state)
-                .param("partnerGrantCredential", "partner-grant-credential-123")
+            post("/api/connection/partner-grant/callback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(
+                    """
+                    {"state":"$state","partnerGrantCredential":"partner-grant-credential-123"}
+                    """.trimIndent()
+                )
         )
             .andExpect(status().isOk)
-            .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
-            .andExpect(jsonPath("$.credentialMode").value("partner-grant"))
-            .andExpect(jsonPath("$.connectionSession").isNotEmpty)
+            .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML))
+            .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-store")))
+            .andExpect(header().string("Cache-Control", org.hamcrest.Matchers.containsString("no-cache")))
+            .andExpect(header().string("Pragma", "no-cache"))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("""<form method="post" action="https://importer.example/connection/complete?source=cli">""")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("""name="connectionSession"""")))
+            .andExpect(content().string(org.hamcrest.Matchers.containsString("""document.forms[0].submit()""")))
     }
 
     @Test
-    fun `partner grant callback returns 400 for missing state query parameter`() {
+    fun `partner grant callback returns 400 for missing state json field`() {
         mockMvc.perform(
-            get("/api/connection/partner-grant/callback")
-                .param("partnerGrantCredential", "partner-grant-credential-123")
+            post("/api/connection/partner-grant/callback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"partnerGrantCredential":"partner-grant-credential-123"}""")
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
-            .andExpect(content().string("Missing required query parameter: state"))
+            .andExpect(content().string("Missing required JSON field: state"))
     }
 
     @Test
-    fun `partner grant callback returns 400 for missing partner grant credential query parameter`() {
+    fun `partner grant callback returns 400 for missing partner grant credential json field`() {
         val startResponse = mockMvc.perform(
             post("/api/connection/partner-grant/start")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"baseUrl":"https://satzwerk.example"}""")
+                .content("""{"baseUrl":"https://satzwerk.example","returnTo":"https://importer.example/connection/complete"}""")
         )
             .andExpect(status().isOk)
             .andReturn()
@@ -200,20 +221,21 @@ class ConnectionControllerTest {
         val state = objectMapper.readTree(startResponse).get("state").asText()
 
         mockMvc.perform(
-            get("/api/connection/partner-grant/callback")
-                .param("state", state)
+            post("/api/connection/partner-grant/callback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"state":"$state"}""")
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
-            .andExpect(content().string("Missing required query parameter: partnerGrantCredential"))
+            .andExpect(content().string("Missing required JSON field: partnerGrantCredential"))
     }
 
     @Test
     fun `partner grant callback returns 400 with plain text for invalid state`() {
         mockMvc.perform(
-            get("/api/connection/partner-grant/callback")
-                .param("state", "missing-state")
-                .param("partnerGrantCredential", "partner-grant-credential-123")
+            post("/api/connection/partner-grant/callback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"state":"missing-state","partnerGrantCredential":"partner-grant-credential-123"}""")
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))
@@ -225,7 +247,7 @@ class ConnectionControllerTest {
         val startResponse = mockMvc.perform(
             post("/api/connection/partner-grant/start")
                 .contentType(MediaType.APPLICATION_JSON)
-                .content("""{"baseUrl":"https://satzwerk.example"}""")
+                .content("""{"baseUrl":"https://satzwerk.example","returnTo":"https://importer.example/connection/complete"}""")
         )
             .andExpect(status().isOk)
             .andReturn()
@@ -236,9 +258,9 @@ class ConnectionControllerTest {
         clock.advanceBy(Duration.ofSeconds(901))
 
         mockMvc.perform(
-            get("/api/connection/partner-grant/callback")
-                .param("state", state)
-                .param("partnerGrantCredential", "partner-grant-credential-123")
+            post("/api/connection/partner-grant/callback")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"state":"$state","partnerGrantCredential":"partner-grant-credential-123"}""")
         )
             .andExpect(status().isBadRequest)
             .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_PLAIN))

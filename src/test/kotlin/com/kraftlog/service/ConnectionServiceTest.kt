@@ -22,7 +22,8 @@ class ConnectionServiceTest {
         hostedCallbackBaseUrl = "https://parser.local"
     )
     private val codec = ConnectionSessionCodec(properties, clock)
-    private val service = ConnectionService(codec, properties, clock)
+    private val partnerGrantStateCodec = PartnerGrantStateCodec(properties, clock)
+    private val service = ConnectionService(codec, partnerGrantStateCodec, properties)
 
     @Test
     fun `confirmBaseUrl normalizes https url`() {
@@ -56,8 +57,11 @@ class ConnectionServiceTest {
     }
 
     @Test
-    fun `startPartnerGrant returns callback-bound redirect`() {
-        val result = service.startPartnerGrant("https://satzwerk.example")
+    fun `startPartnerGrant returns callback-bound redirect with stateless state token`() {
+        val result = service.startPartnerGrant(
+            baseUrl = "https://satzwerk.example",
+            returnTo = "https://importer.example/connection/complete?source=cli"
+        )
         val authorizationUri = URI(result.authorizationUrl)
         val query = parseQuery(authorizationUri.rawQuery)
 
@@ -70,17 +74,44 @@ class ConnectionServiceTest {
             query["redirect_uri"]
         )
         assertTrue(result.state.isNotBlank())
+
+        val restartedService = ConnectionService(
+            ConnectionSessionCodec(properties, clock),
+            PartnerGrantStateCodec(properties, clock),
+            properties
+        )
+        val finish = restartedService.finishPartnerGrant(result.state, "partner-grant-credential-123")
+        val session = codec.decode(finish.connectionSession)
+
+        assertEquals("https://importer.example/connection/complete?source=cli", finish.returnTo)
+        assertEquals("partner-grant", session.credentialMode)
+        assertEquals("https://satzwerk.example", session.baseUrl)
+        assertEquals("partner-grant-credential-123", session.sealedCredential)
+    }
+
+    @Test
+    fun `startPartnerGrant rejects unsafe returnTo`() {
+        assertFailsWith<IllegalArgumentException> {
+            service.startPartnerGrant(
+                baseUrl = "https://satzwerk.example",
+                returnTo = "/relative"
+            )
+        }
     }
 
     @Test
     fun `finishPartnerGrant returns partner-grant session from reusable credential material`() {
-        val start = service.startPartnerGrant("https://satzwerk.example")
+        val start = service.startPartnerGrant(
+            baseUrl = "https://satzwerk.example",
+            returnTo = "https://importer.example/connection/complete"
+        )
         val result = service.finishPartnerGrant(
             state = start.state,
             partnerGrantCredential = "partner-grant-credential-123"
         )
         val session = codec.decode(result.connectionSession)
 
+        assertEquals("https://importer.example/connection/complete", result.returnTo)
         assertEquals("partner-grant", session.credentialMode)
         assertEquals("https://satzwerk.example", session.baseUrl)
         assertEquals("partner-grant-credential-123", session.sealedCredential)
@@ -95,7 +126,10 @@ class ConnectionServiceTest {
 
     @Test
     fun `finishPartnerGrant rejects blank partner grant credential`() {
-        val start = service.startPartnerGrant("https://satzwerk.example")
+        val start = service.startPartnerGrant(
+            baseUrl = "https://satzwerk.example",
+            returnTo = "https://importer.example/connection/complete"
+        )
 
         assertFailsWith<IllegalArgumentException> {
             service.finishPartnerGrant(
@@ -106,10 +140,16 @@ class ConnectionServiceTest {
     }
 
     @Test
-    fun `finishPartnerGrant rejects expired pending state`() {
+    fun `finishPartnerGrant rejects expired stateless state`() {
         val mutableClock = MutableClock(Instant.parse("2026-08-23T12:00:00Z"))
-        val expiringService = ConnectionService(codec, properties.copy(ttlSeconds = 5), mutableClock)
-        val start = expiringService.startPartnerGrant("https://satzwerk.example")
+        val expiringProperties = properties.copy(ttlSeconds = 5)
+        val expiringCodec = ConnectionSessionCodec(expiringProperties, mutableClock)
+        val expiringPartnerGrantStateCodec = PartnerGrantStateCodec(expiringProperties, mutableClock)
+        val expiringService = ConnectionService(expiringCodec, expiringPartnerGrantStateCodec, expiringProperties)
+        val start = expiringService.startPartnerGrant(
+            baseUrl = "https://satzwerk.example",
+            returnTo = "https://importer.example/connection/complete"
+        )
 
         mutableClock.advanceBy(Duration.ofSeconds(6))
 
@@ -119,22 +159,15 @@ class ConnectionServiceTest {
     }
 
     @Test
-    fun `finishPartnerGrant evicts expired state and leaves fresh state valid`() {
-        val mutableClock = MutableClock(Instant.parse("2026-08-23T12:00:00Z"))
-        val expiringCodec = ConnectionSessionCodec(properties.copy(ttlSeconds = 5), mutableClock)
-        val expiringService = ConnectionService(expiringCodec, properties.copy(ttlSeconds = 5), mutableClock)
-        val expired = expiringService.startPartnerGrant("https://satzwerk.example")
-
-        mutableClock.advanceBy(Duration.ofSeconds(6))
-        val fresh = expiringService.startPartnerGrant("https://satzwerk.example")
+    fun `finishPartnerGrant rejects tampered state token`() {
+        val start = service.startPartnerGrant(
+            baseUrl = "https://satzwerk.example",
+            returnTo = "https://importer.example/connection/complete"
+        )
 
         assertFailsWith<IllegalArgumentException> {
-            expiringService.finishPartnerGrant(expired.state, "partner-grant-credential-123")
+            service.finishPartnerGrant("${start.state}tampered", "partner-grant-credential-123")
         }
-
-        val result = expiringService.finishPartnerGrant(fresh.state, "partner-grant-credential-123")
-        val session = expiringCodec.decode(result.connectionSession)
-        assertEquals("partner-grant", session.credentialMode)
     }
 
     @Test

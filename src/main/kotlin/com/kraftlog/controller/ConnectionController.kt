@@ -3,21 +3,19 @@ package com.kraftlog.controller
 import com.fasterxml.jackson.databind.exc.MismatchedInputException
 import com.kraftlog.controller.dto.ConfirmBaseUrlRequest
 import com.kraftlog.controller.dto.ConfirmBaseUrlResponse
-import com.kraftlog.controller.dto.PartnerGrantCallbackResponse
+import com.kraftlog.controller.dto.PartnerGrantCallbackRequest
 import com.kraftlog.controller.dto.PartnerGrantStartRequest
 import com.kraftlog.controller.dto.PartnerGrantStartResponse
 import com.kraftlog.controller.dto.PatConnectRequest
 import com.kraftlog.controller.dto.PatConnectResponse
 import com.kraftlog.service.ConnectionService
+import org.springframework.http.HttpHeaders
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
-import org.springframework.web.bind.MissingServletRequestParameterException
 import org.springframework.web.bind.annotation.ExceptionHandler
-import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
-import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 import org.springframework.http.converter.HttpMessageNotReadableException
 
@@ -65,34 +63,30 @@ class ConnectionController(
         produces = [MediaType.APPLICATION_JSON_VALUE]
     )
     fun startPartnerGrant(@RequestBody request: PartnerGrantStartRequest): ResponseEntity<PartnerGrantStartResponse> {
-        val result = connectionService.startPartnerGrant(request.baseUrl)
+        val result = connectionService.startPartnerGrant(request.baseUrl, request.returnTo)
         return ResponseEntity.ok(PartnerGrantStartResponse(result.authorizationUrl, result.state))
     }
 
-    @GetMapping("/partner-grant/callback", produces = [MediaType.APPLICATION_JSON_VALUE])
+    @PostMapping(
+        "/partner-grant/callback",
+        consumes = [MediaType.APPLICATION_JSON_VALUE],
+        produces = [MediaType.TEXT_HTML_VALUE]
+    )
     fun finishPartnerGrant(
-        @RequestParam state: String,
-        @RequestParam("partnerGrantCredential") partnerGrantCredential: String
-    ): ResponseEntity<PartnerGrantCallbackResponse> {
-        val result = connectionService.finishPartnerGrant(state, partnerGrantCredential)
-        return ResponseEntity.ok(
-            PartnerGrantCallbackResponse(
-                connectionSession = result.connectionSession,
-                baseUrl = result.baseUrl,
-                credentialMode = result.credentialMode,
-                issuedAt = result.issuedAt,
-                expiresAt = result.expiresAt
-            )
-        )
+        @RequestBody request: PartnerGrantCallbackRequest
+    ): ResponseEntity<String> {
+        val result = connectionService.finishPartnerGrant(request.state, request.partnerGrantCredential)
+        return ResponseEntity.ok()
+            .contentType(MediaType.TEXT_HTML)
+            .header(HttpHeaders.CACHE_CONTROL, "no-store, no-cache, max-age=0, must-revalidate, private")
+            .header(HttpHeaders.PRAGMA, "no-cache")
+            .header(HttpHeaders.EXPIRES, "0")
+            .body(buildPartnerGrantHandoffPage(result.returnTo, result.connectionSession))
     }
 
     @ExceptionHandler(IllegalArgumentException::class)
     fun handleBadRequest(error: IllegalArgumentException): ResponseEntity<String> =
         badRequest(error.message)
-
-    @ExceptionHandler(MissingServletRequestParameterException::class)
-    fun handleMissingRequestParameter(error: MissingServletRequestParameterException): ResponseEntity<String> =
-        badRequest("Missing required query parameter: ${error.parameterName}")
 
     @ExceptionHandler(HttpMessageNotReadableException::class)
     fun handleUnreadableRequestBody(error: HttpMessageNotReadableException): ResponseEntity<String> =
@@ -102,6 +96,41 @@ class ConnectionController(
         ResponseEntity.badRequest()
             .contentType(MediaType.TEXT_PLAIN)
             .body(message)
+
+    private fun buildPartnerGrantHandoffPage(returnTo: String, connectionSession: String): String {
+        val escapedReturnTo = escapeHtml(returnTo)
+        val escapedConnectionSession = escapeHtml(connectionSession)
+        return """
+            <!DOCTYPE html>
+            <html lang="en">
+            <head>
+                <meta charset="utf-8">
+                <meta http-equiv="Cache-Control" content="no-store, no-cache, must-revalidate">
+                <meta http-equiv="Pragma" content="no-cache">
+                <title>Completing connection…</title>
+            </head>
+            <body>
+                <form method="post" action="$escapedReturnTo">
+                    <input type="hidden" name="connectionSession" value="$escapedConnectionSession">
+                    <noscript>
+                        <button type="submit">Continue</button>
+                    </noscript>
+                </form>
+                <script>
+                    document.forms[0].submit()
+                </script>
+            </body>
+            </html>
+        """.trimIndent()
+    }
+
+    private fun escapeHtml(value: String): String =
+        value
+            .replace("&", "&amp;")
+            .replace("\"", "&quot;")
+            .replace("<", "&lt;")
+            .replace(">", "&gt;")
+            .replace("'", "&#39;")
 
     private fun findMissingJsonField(error: Throwable): String? =
         generateSequence(error) { it.cause }
