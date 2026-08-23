@@ -7,7 +7,7 @@ import org.springframework.boot.test.context.SpringBootTest
 import java.io.File
 import kotlin.test.assertTrue
 
-@SpringBootTest
+@SpringBootTest(properties = ["connection.session.secret=12345678901234567890123456789012"])
 class WorkoutParserServiceTest {
 
     @Autowired

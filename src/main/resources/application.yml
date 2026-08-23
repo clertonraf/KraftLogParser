@@ -6,3 +6,9 @@ springdoc:
     path: /api-docs
   swagger-ui:
     path: /swagger-ui.html
+
+connection:
+  session:
+    # Required. Must be at least 32 characters.
+    secret: ${CONNECTION_SESSION_SECRET}
+    ttl-seconds: ${CONNECTION_SESSION_TTL_SECONDS:900}
